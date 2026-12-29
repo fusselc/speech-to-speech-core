@@ -188,6 +188,55 @@ class TestRunPipeline:
             for call in mock_warning.call_args_list
         )
 
+    def test_pipeline_returns_false_on_microphone_failure(self):
+        with (
+            patch("app.record_audio", side_effect=RuntimeError("mic error")),
+            patch("app.build_recording_filepath"),
+            patch("app.save_wav"),
+            patch("app.transcribe_file"),
+            patch("app.generate_response"),
+            patch("app.speak_text"),
+        ):
+            from app import run_pipeline
+
+            assert run_pipeline() is False
+
+    def test_pipeline_keeps_recording_by_default(self, tmp_path):
+        wav_path = tmp_path / "turn.wav"
+        wav_path.write_bytes(b"wav")
+        with (
+            patch("app.record_audio", return_value=[1, 2, 3]),
+            patch("app.build_recording_filepath", return_value=str(wav_path)),
+            patch("app.save_wav", return_value=str(wav_path)),
+            patch("app.transcribe_file", return_value="hello"),
+            patch("app.generate_response", return_value="I heard: hello"),
+            patch("app.speak_text"),
+            patch("app.config.KEEP_RECORDINGS", True),
+        ):
+            from app import run_pipeline
+
+            assert run_pipeline() is True
+
+        assert wav_path.exists()
+
+    def test_pipeline_deletes_recording_when_retention_disabled(self, tmp_path):
+        wav_path = tmp_path / "turn.wav"
+        wav_path.write_bytes(b"wav")
+        with (
+            patch("app.record_audio", return_value=[1, 2, 3]),
+            patch("app.build_recording_filepath", return_value=str(wav_path)),
+            patch("app.save_wav", return_value=str(wav_path)),
+            patch("app.transcribe_file", return_value="hello"),
+            patch("app.generate_response", return_value="I heard: hello"),
+            patch("app.speak_text"),
+            patch("app.config.KEEP_RECORDINGS", False),
+        ):
+            from app import run_pipeline
+
+            assert run_pipeline() is True
+
+        assert not wav_path.exists()
+
 
 class TestRunApp:
     """Tests for app.run_app loop behaviour."""
@@ -324,3 +373,80 @@ class TestRunApp:
             run_app()
 
         assert mock_summary.call_count == 2
+
+    def test_run_app_backs_off_and_stops_after_consecutive_failures(self):
+        """Persistent turn failures wait and then stop instead of spinning."""
+        with (
+            patch("app.record_audio", side_effect=RuntimeError("mic error")),
+            patch("app.build_recording_filepath"),
+            patch("app.save_wav"),
+            patch("app.transcribe_file"),
+            patch("app.generate_response"),
+            patch("app.speak_text"),
+            patch("app.config.LOOP_MODE", True),
+            patch("app.config.MAX_TURNS", 0),
+            patch("app.config.MAX_CONSECUTIVE_FAILURES", 3),
+            patch("app.config.FAILURE_BACKOFF_SECONDS", 1.0),
+            patch("app.config.FAILURE_BACKOFF_MAX_SECONDS", 8.0),
+            patch("app.time.sleep") as mock_sleep,
+            patch("app.logger.error") as mock_error,
+        ):
+            from app import run_app
+
+            run_app()
+
+        assert mock_sleep.call_count == 2
+        mock_sleep.assert_any_call(1.0)
+        mock_sleep.assert_any_call(2.0)
+        assert any(
+            "Stopping after {} consecutive failed turns." in str(call)
+            and "3" in str(call)
+            for call in mock_error.call_args_list
+        )
+
+    def test_run_app_resets_failure_count_after_success(self):
+        """A successful turn clears the consecutive-failure counter."""
+        outcomes = [
+            RuntimeError("mic error"),
+            [1, 2, 3],
+            RuntimeError("mic error"),
+            RuntimeError("mic error"),
+            RuntimeError("mic error"),
+        ]
+
+        with (
+            patch("app.record_audio", side_effect=outcomes),
+            patch("app.build_recording_filepath", return_value="/tmp/fake.wav"),
+            patch("app.save_wav", return_value="/tmp/fake.wav"),
+            patch("app.transcribe_file", return_value="hello"),
+            patch("app.generate_response", return_value="I heard: hello"),
+            patch("app.speak_text"),
+            patch("app.config.LOOP_MODE", True),
+            patch("app.config.MAX_TURNS", 0),
+            patch("app.config.MAX_CONSECUTIVE_FAILURES", 3),
+            patch("app.time.sleep") as mock_sleep,
+        ):
+            from app import run_app
+
+            run_app()
+
+        # fail, success, fail, fail, fail -> sleep after first fail and after
+        # the first two failures of the second streak, then stop.
+        assert mock_sleep.call_count == 3
+
+    def test_run_app_does_not_backoff_after_single_failed_turn(self):
+        with (
+            patch("app.record_audio", side_effect=RuntimeError("mic error")),
+            patch("app.build_recording_filepath"),
+            patch("app.save_wav"),
+            patch("app.transcribe_file"),
+            patch("app.generate_response"),
+            patch("app.speak_text"),
+            patch("app.config.LOOP_MODE", False),
+            patch("app.time.sleep") as mock_sleep,
+        ):
+            from app import run_app
+
+            run_app()
+
+        mock_sleep.assert_not_called()

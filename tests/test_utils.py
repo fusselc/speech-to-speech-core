@@ -12,7 +12,12 @@ import sys
 # Make src/ importable when running pytest from the project root
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from utils import ensure_dir, timestamped_filename
+from utils import (
+    delete_file_if_exists,
+    delete_wav_files,
+    ensure_dir,
+    timestamped_filename,
+)
 
 
 class TestEnsureDir:
@@ -64,3 +69,33 @@ class TestTimestampedFilename:
     def test_no_directory_component(self):
         name = timestamped_filename("rec", "wav")
         assert os.sep not in name
+
+
+class TestDeleteFileIfExists:
+    def test_removes_existing_file(self, tmp_path):
+        target = tmp_path / "clip.wav"
+        target.write_bytes(b"wav")
+        assert delete_file_if_exists(str(target)) is True
+        assert not target.exists()
+
+    def test_missing_file_returns_false(self, tmp_path):
+        assert delete_file_if_exists(str(tmp_path / "missing.wav")) is False
+
+
+class TestDeleteWavFiles:
+    def test_removes_only_wav_files(self, tmp_path):
+        (tmp_path / "keep.txt").write_text("keep", encoding="utf-8")
+        (tmp_path / ".gitkeep").write_text("", encoding="utf-8")
+        (tmp_path / "one.wav").write_bytes(b"a")
+        (tmp_path / "two.wav").write_bytes(b"b")
+
+        removed = delete_wav_files(str(tmp_path))
+
+        assert removed == 2
+        assert not (tmp_path / "one.wav").exists()
+        assert not (tmp_path / "two.wav").exists()
+        assert (tmp_path / "keep.txt").exists()
+        assert (tmp_path / ".gitkeep").exists()
+
+    def test_missing_directory_returns_zero(self, tmp_path):
+        assert delete_wav_files(str(tmp_path / "missing")) == 0

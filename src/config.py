@@ -54,6 +54,10 @@ RECORDINGS_DIR: str = os.path.join(_ROOT, "recordings")
 # Directory where synthesised audio responses are saved
 OUTPUTS_DIR: str = os.path.join(_ROOT, "outputs")
 
+# When True, keep each turn's WAV under RECORDINGS_DIR after transcription.
+# When False, delete that WAV after the turn finishes.
+KEEP_RECORDINGS: bool = True
+
 # ---------------------------------------------------------------------------
 # Whisper settings
 # ---------------------------------------------------------------------------
@@ -92,3 +96,12 @@ LOOP_MODE: bool = True
 
 # Maximum number of turns to run in loop mode. Set to 0 for unlimited turns.
 MAX_TURNS: int = 0
+
+# Stop loop mode after this many failed turns in a row.
+MAX_CONSECUTIVE_FAILURES: int = 5
+
+# Delay before retrying the first failed turn. Later retries double this delay.
+FAILURE_BACKOFF_SECONDS: float = 1.0
+
+# Upper bound for the retry delay after repeated failures.
+FAILURE_BACKOFF_MAX_SECONDS: float = 8.0

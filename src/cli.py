@@ -18,6 +18,7 @@ if _SRC_DIR not in sys.path:
 
 import config
 from logging_config import configure_logging
+from utils import delete_wav_files
 
 cli = typer.Typer(
     add_completion=False,
@@ -71,6 +72,13 @@ def run(
         bool,
         typer.Option("--debug/--no-debug", help="Enable debug-level logs."),
     ] = False,
+    keep_recordings: Annotated[
+        bool,
+        typer.Option(
+            "--keep-recordings/--no-keep-recordings",
+            help="Keep recorded WAV files after each turn.",
+        ),
+    ] = config.KEEP_RECORDINGS,
 ) -> None:
     """Run the speech-to-speech pipeline."""
     device_normalized = device.lower().strip()
@@ -82,17 +90,32 @@ def run(
     config.USE_STREAMING = streaming
     config.LOOP_MODE = loop
     config.SILENCE_THRESHOLD = vad_sensitivity
+    config.KEEP_RECORDINGS = keep_recordings
 
     configure_logging(debug=debug)
     logger.info(
-        "Starting pipeline with model='{}', device='{}', streaming={}, loop={}, vad_sensitivity={:.2f}",
+        "Starting pipeline with model='{}', device='{}', streaming={}, loop={}, vad_sensitivity={:.2f}, keep_recordings={}",
         config.WHISPER_MODEL,
         config.WHISPER_DEVICE,
         config.USE_STREAMING,
         config.LOOP_MODE,
         config.SILENCE_THRESHOLD,
+        config.KEEP_RECORDINGS,
     )
     _run_app(loop_mode=config.LOOP_MODE, max_turns=config.MAX_TURNS)
+
+
+@cli.command()
+def cleanup() -> None:
+    """Delete saved recording and output WAV files."""
+    configure_logging()
+    recordings_removed = delete_wav_files(config.RECORDINGS_DIR)
+    outputs_removed = delete_wav_files(config.OUTPUTS_DIR)
+    logger.info(
+        "Removed {} recording WAV file(s) and {} output WAV file(s).",
+        recordings_removed,
+        outputs_removed,
+    )
 
 
 if __name__ == "__main__":

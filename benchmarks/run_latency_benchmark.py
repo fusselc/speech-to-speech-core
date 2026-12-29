@@ -22,6 +22,7 @@ _SRC_DIR = _ROOT / "src"
 if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
+import config
 from audio_input import build_recording_filepath, record_audio, save_wav
 from latency_logger import LatencyLogger
 from logging_config import configure_logging
@@ -29,6 +30,7 @@ from responder import generate_response
 from synthesize import speak_text
 from transcribe import transcribe_file
 from turn_controller import TurnController
+from utils import delete_file_if_exists
 
 CSV_HEADERS = [
     "timestamp",
@@ -73,6 +75,7 @@ def _run_single_turn(turn_number: int) -> BenchmarkRow:
     latency = LatencyLogger()
     timestamp = datetime.now(timezone.utc).isoformat()
     status = "ok"
+    wav_path: str | None = None
     try:
         samples = latency.measure("recording_ms", record_audio)
         wav_path = latency.measure(
@@ -83,6 +86,9 @@ def _run_single_turn(turn_number: int) -> BenchmarkRow:
         latency.measure("synthesis_ms", speak_text, response)
     except Exception as exc:
         status = f"error:{type(exc).__name__}"
+    finally:
+        if wav_path is not None and not config.KEEP_RECORDINGS:
+            delete_file_if_exists(wav_path)
 
     stage_map = latency._stages_ms
     return BenchmarkRow(
