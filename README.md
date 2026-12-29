@@ -1,6 +1,8 @@
-# speech-to-speech-core 🎙️➡️🧠➡️🔊
+# Speech-to-Speech Core
 
-Local-first speech-to-speech prototype with modular audio capture, VAD, transcription, response generation, and playback.
+Local-first Python voice pipeline: capture, voice activity detection, faster-whisper transcription, deterministic echo response, and system TTS playback.
+
+**Status: Phase 1 prototype.** It repeats the transcript (not an LLM assistant). Chunked capture is not streaming transcription or streaming TTS. Microphone access and a supported system voice are required.
 
 <img src="https://img.shields.io/badge/python-3.10%2B-blue">
 <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg"></a>
@@ -11,13 +13,15 @@ Local-first speech-to-speech prototype with modular audio capture, VAD, transcri
 ```bash
 git clone https://github.com/fusselc/speech-to-speech-core.git
 cd speech-to-speech-core
-uv sync --dev
+uv sync --locked --dev
 
 # Run the app
-speech-to-speech run --model base --streaming --loop
+uv run --locked speech-to-speech run --model base --streaming --loop
 ```
 
-Press Ctrl+C to exit.
+Press Ctrl+C to exit. First run may download model assets; use CPU mode initially if CUDA libraries are not configured. On Linux, install PortAudio and eSpeak/eSpeak NG through your system package manager. Windows requires a usable microphone and system SAPI voice.
+
+To inspect the installed command without recording audio: `uv run --locked speech-to-speech --help`.
 
 ## CLI Reference 🧭
 
@@ -88,21 +92,11 @@ Modules are intentionally isolated for easy swapping:
 - `synthesize.py`
 - `app.py`
 
-## Expected Latency ⏱️
+## Latency
 
-Latency depends on model size, device, and microphone environment.
-
-Typical short-utterance ranges:
-
-| Stage | CPU (small model) | CUDA (small model) |
-| --- | --- | --- |
-| Recording + VAD stop | 0.8s–5.0s | 0.8s–5.0s |
-| Save WAV | 1–10 ms | 1–10 ms |
-| Transcription | 800–3000 ms | 200–1200 ms |
-| Response generation (echo) | <5 ms | <5 ms |
-| TTS synthesis/playback start | 50–300 ms | 50–300 ms |
-
-Tip: `--streaming` + smaller models usually produces the best perceived responsiveness.
+No hardware benchmark is published yet. Measure successful turns and error counts
+on your own hardware with the benchmark described below. Recording duration,
+transcription, and blocking system TTS all contribute to end-to-end latency.
 
 ## Hardware Recommendations 💻
 
@@ -143,17 +137,19 @@ The pipeline is designed for drop-in replacements:
 
 ## Benchmarks 📊
 
-Run a simple 10-turn latency benchmark:
+Run a 10-turn latency benchmark (requires actual microphone and TTS):
 
 ```bash
-python -m benchmarks.run_latency_benchmark
+uv run --locked python -m benchmarks.run_latency_benchmark
 ```
 
 Optional turn override:
 
 ```bash
-python -m benchmarks.run_latency_benchmark --turns 10
+uv run --locked python -m benchmarks.run_latency_benchmark --turns 10
 ```
+
+Only successful turns contribute to latency statistics; failed turns remain in the CSV. Audio can be retained under recordings/ and generated output under outputs/. Transcripts and responses may appear in logs. Treat these artifacts as private.
 
 Results are written to:
 

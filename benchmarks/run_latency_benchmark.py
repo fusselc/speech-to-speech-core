@@ -123,14 +123,14 @@ def print_summary(rows: list[BenchmarkRow]) -> None:
     """Render benchmark summary with Rich."""
     console = Console()
     table = Table(title="Latency Benchmark Summary")
-    table.add_column("Turns", justify="right")
+    table.add_column("Successful turns", justify="right")
     table.add_column("Avg total (ms)", justify="right")
     table.add_column("P95 total (ms)", justify="right")
     table.add_column("Min total (ms)", justify="right")
     table.add_column("Max total (ms)", justify="right")
     table.add_column("Errors", justify="right")
 
-    totals = sorted(row.total_ms for row in rows)
+    totals = sorted(row.total_ms for row in rows if row.status == "ok")
     errors = sum(1 for row in rows if row.status != "ok")
     count = len(totals)
     avg = sum(totals) / count if count else 0.0
@@ -141,10 +141,10 @@ def print_summary(rows: list[BenchmarkRow]) -> None:
 
     table.add_row(
         str(count),
-        f"{avg:.2f}",
-        f"{p95:.2f}",
-        f"{minimum:.2f}",
-        f"{maximum:.2f}",
+        f"{avg:.2f}" if count else "N/A",
+        f"{p95:.2f}" if count else "N/A",
+        f"{minimum:.2f}" if count else "N/A",
+        f"{maximum:.2f}" if count else "N/A",
         str(errors),
     )
     console.print(table)
