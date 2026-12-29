@@ -10,6 +10,8 @@ Local-first Python voice pipeline: capture, voice activity detection, faster-whi
 
 ### Quick Start
 
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first if it is not already available.
+
 ```bash
 git clone https://github.com/fusselc/speech-to-speech-core.git
 cd speech-to-speech-core
@@ -21,12 +23,27 @@ uv run --locked speech-to-speech run --model base --streaming --loop
 
 Press Ctrl+C to exit. First run may download model assets; use CPU mode initially if CUDA libraries are not configured. On Linux, install PortAudio and eSpeak/eSpeak NG through your system package manager. Windows requires a usable microphone and system SAPI voice.
 
+By default, each turn writes a WAV under `recordings/`. Transcripts and responses may appear in logs. Treat those artifacts as private. To avoid keeping recordings:
+
+```bash
+uv run --locked speech-to-speech run --no-keep-recordings
+```
+
+`--no-keep-recordings` still writes a temporary WAV for transcription, then deletes it after the turn. To delete WAV files already saved under `recordings/` and `outputs/`:
+
+```bash
+uv run --locked speech-to-speech cleanup
+```
+
 To inspect the installed command without recording audio: `uv run --locked speech-to-speech --help`.
+
+Python 3.10 remains supported. The locked environment installs `filelock` 4.1.0 on Python 3.10 because later `filelock` releases require Python 3.11 or newer. Use Python 3.11+ if you want the patched `filelock` versions.
 
 ## CLI Reference 🧭
 
 ```bash
-speech-to-speech run [OPTIONS]
+uv run --locked speech-to-speech run [OPTIONS]
+uv run --locked speech-to-speech cleanup
 ```
 
 | Flag | Type | Default | Description |
@@ -36,19 +53,23 @@ speech-to-speech run [OPTIONS]
 | `--streaming/--no-streaming` | `bool` | `--streaming` | Enable/disable streaming-oriented chunk capture |
 | `--loop/--no-loop` | `bool` | `--loop` | Continue listening after each response |
 | `--vad-sensitivity` | `float` | `0.5` | Silero VAD speech confidence threshold |
+| `--keep-recordings/--no-keep-recordings` | `bool` | `--keep-recordings` | Keep or delete each turn's recorded WAV after transcription |
 | `--debug/--no-debug` | `bool` | `--no-debug` | Enable debug-level logs |
 
 Examples:
 
 ```bash
 # Single turn, CPU only
-speech-to-speech run --no-loop --device cpu
+uv run --locked speech-to-speech run --no-loop --device cpu
 
 # Faster model startup and low latency on capable GPU
-speech-to-speech run --model small --device cuda --streaming --loop
+uv run --locked speech-to-speech run --model small --device cuda --streaming --loop
 
 # More permissive speech detection
-speech-to-speech run --vad-sensitivity 0.35
+uv run --locked speech-to-speech run --vad-sensitivity 0.35
+
+# Run without retaining recordings
+uv run --locked speech-to-speech run --no-keep-recordings
 ```
 
 ## Configuration ⚙️
@@ -66,6 +87,7 @@ All tunable values live in `src/config.py`.
 | `SILENCE_THRESHOLD` | `0.5` | VAD speech threshold (`0.0`–`1.0`) |
 | `VAD_SILENCE_SECONDS` | `1.0` | Required trailing silence before finalize |
 | `VAD_MIN_VOICE_CHUNKS` | `1` | Minimum voice chunks before silence stop can trigger |
+| `KEEP_RECORDINGS` | `True` | Keep each turn WAV under `recordings/` after transcription |
 | `WHISPER_MODEL` | `"base"` | faster-whisper model size |
 | `WHISPER_DEVICE` | `"auto"` | Device preference (`auto`, `cpu`, `cuda`) |
 | `LANGUAGE` | `None` | Optional language hint for transcription |
@@ -73,6 +95,9 @@ All tunable values live in `src/config.py`.
 | `TTS_ENGINE` | `"pyttsx3"` | Future-facing TTS backend selector |
 | `LOOP_MODE` | `True` | Repeat turns continuously |
 | `MAX_TURNS` | `0` | Loop limit (`0` means unlimited) |
+| `MAX_CONSECUTIVE_FAILURES` | `5` | Stop loop mode after this many failed turns in a row |
+| `FAILURE_BACKOFF_SECONDS` | `1.0` | Delay before retrying the first failed turn |
+| `FAILURE_BACKOFF_MAX_SECONDS` | `8.0` | Maximum retry delay after repeated failures |
 
 ## Architecture 🏗️
 
@@ -99,6 +124,9 @@ on your own hardware with the benchmark described below. Recording duration,
 transcription, and blocking system TTS all contribute to end-to-end latency.
 
 ## Hardware Recommendations 💻
+
+These profiles are unmeasured estimates for planning. They are not published
+benchmark results.
 
 | Profile | Recommended Hardware | Notes |
 | --- | --- | --- |
@@ -149,7 +177,7 @@ Optional turn override:
 uv run --locked python -m benchmarks.run_latency_benchmark --turns 10
 ```
 
-Only successful turns contribute to latency statistics; failed turns remain in the CSV. Audio can be retained under recordings/ and generated output under outputs/. Transcripts and responses may appear in logs. Treat these artifacts as private.
+Only successful turns contribute to latency statistics; failed turns remain in the CSV. The benchmark uses the same recording-retention setting as the app.
 
 Results are written to:
 
@@ -158,24 +186,30 @@ Results are written to:
 ## Troubleshooting 🛠️
 
 - Verify microphone permissions if recording fails.
+- Repeated turn failures wait with exponential backoff and stop after `MAX_CONSECUTIVE_FAILURES` failed turns in a row.
 - Install `espeak` on Linux if pyttsx3 cannot speak.
 - First faster-whisper run needs network access to download model assets.
 - If CUDA OOM appears, switch to smaller models or `--device cpu`.
 - If VAD ends turns too early/late, tune `--vad-sensitivity`.
+- Delete leftover WAV files with `uv run --locked speech-to-speech cleanup`.
+
+## License
+
+The source code is available under the MIT License. See [LICENSE](LICENSE).
 
 ## Contributing 🤝
 
-1. Create a virtual environment and install dev dependencies.
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run `uv sync --locked --dev`.
 2. Run validation before opening a PR:
 
 ```bash
-ruff check .
-black --check .
-isort --check-only .
-mypy src tests
-pyright
-pytest tests/
-pre-commit run --all-files
+uv run --locked ruff check .
+uv run --locked black --check .
+uv run --locked isort --check-only .
+uv run --locked mypy src tests
+uv run --locked pyright
+uv run --locked pytest tests/
+uv run --locked pre-commit run --all-files
 ```
 
 3. Keep modules small, interfaces stable, and docs/tests updated with behavior changes.
